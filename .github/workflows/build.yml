@@ -13,7 +13,7 @@ jobs:
           - os: windows-latest
             target: --win nsis zip -c.win.signAndEditExecutable=true
           - os: ubuntu-latest
-            target: --linux AppImage deb
+            target: --linux deb
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -30,5 +30,4 @@ jobs:
           path: |
             dist/*.exe
             dist/*.zip
-            dist/*.AppImage
             dist/*.deb

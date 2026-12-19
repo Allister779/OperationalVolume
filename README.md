@@ -41,7 +41,6 @@ You import a mission, enter the aircraft and flight details, and the app draws a
 | Platform | File | How |
 |---|---|---|
 | Windows 10/11 (x64) | `OperationalVolumeCalculator-1.1.0-win-x64.zip` | Unzip anywhere and run `Operational Volume Calculator.exe`. The build isn't code-signed, so Windows SmartScreen may ask you to confirm ("More info" › "Run anyway"). |
-| Linux (x64) | `OperationalVolumeCalculator-1.1.0-x86_64.AppImage` | `chmod +x` the file, then run it. |
 | Ubuntu / Debian | `operational-volume-calculator_1.1.0_amd64.deb` | `sudo apt install ./operational-volume-calculator_1.1.0_amd64.deb` |
 
 The base maps and the NRCan terrain service need an internet connection. Everything else works offline.
@@ -89,11 +88,11 @@ Requires Node.js 22.
 npm install
 npm test            # calculation, import and export tests
 npm start           # run the app in development
-npm run dist:linux  # AppImage + .deb in dist/
+npm run dist:linux  # .deb in dist/
 npm run dist:win    # Windows zip in dist/
 ```
 
-The `.github/workflows/build.yml` workflow builds a proper Windows installer (NSIS `.exe`) and the Linux packages on GitHub's own runners. To use it, push the project to a GitHub repository and run the workflow.
+The `.github/workflows/build.yml` workflow builds a proper Windows installer (NSIS `.exe`) and the Linux .deb package on GitHub's own runners. To use it, push the project to a GitHub repository and run the workflow.
 
 ### Project layout
 
