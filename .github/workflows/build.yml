@@ -11,7 +11,7 @@ jobs:
       matrix:
         include:
           - os: windows-latest
-            target: --win nsis zip -c.win.signAndEditExecutable=true
+            target: --win nsis zip --config.win.signAndEditExecutable=true
           - os: ubuntu-latest
             target: --linux deb
     runs-on: ${{ matrix.os }}
