@@ -126,3 +126,76 @@ test('terrain profile changes AGL heights and the ground risk buffer', async () 
   assert.ok(hilly.grb.distance > flat.grb.distance);
   assert.ok(hilly.terrainProfile.length === 50);
 });
+
+// ------------------------------------------------------------------ units
+
+test('per-quantity units and per-field overrides', async () => {
+  const { defaultPrefs, toSI, fromSI, fmtShort } = await import('../src/lib/units.js');
+  const p = defaultPrefs('metric');
+  assert.equal(p.speed, 'm/s');
+  assert.equal(fromSI(10, 'speed', p), 10);
+  p.fields = { 'flight.wind': 'kt' };
+  assert.ok(Math.abs(fromSI(10, 'speed', p, 'flight.wind') - 19.438) < 0.01);
+  assert.equal(fromSI(10, 'speed', p, 'aircraft.maxSpeed'), 10);
+  assert.ok(Math.abs(toSI(1000, 'rate', { ...p, rate: 'ft/min' }) - 5.08) < 0.001);
+  assert.equal(fmtShort(120, 'height', { ...p, height: 'ft' }), '394 ft');
+  // legacy string still works
+  assert.equal(fromSI(0.3048, 'height', 'aviation'), 1);
+});
+
+// ------------------------------------------------------------------ terrain
+
+test('sample points include every waypoint', async () => {
+  const { samplePoints } = await import('../src/lib/terrain.js');
+  const m = await load('Carp-ON-inspection.waypoints');
+  const { points } = samplePoints(m.paths[0], 250, 25);
+  const { cumulative } = await import('../src/lib/calc.js');
+  const cum = cumulative(m.paths[0]);
+  for (const d of cum) assert.ok(points.some((p) => Math.abs(p.d - d) < 0.01), `missing vertex at ${d}`);
+  assert.ok(points.length > 50 && points.length <= 250);
+});
+
+test('CDEM profile response is mapped to path distances (vertex mapping)', async () => {
+  const { cdemProfile } = await import('../src/lib/terrain.js');
+  const m = await load('Carp-ON-inspection.waypoints');
+  const elevAt = (lon, lat) => 100 + (lon + 76.04) * 1000 + (lat - 45.34) * 500;
+  const fake = async (wkt) => {
+    const pts = wkt.replace(/^LINESTRING\(|\)$/g, '').split(', ').map((s) => s.split(' ').map(Number));
+    const out = [];
+    pts.forEach((c, i) => {
+      out.push({ altitude: elevAt(...c), vertex: true, geometry: { type: 'Point', coordinates: c } });
+      const n = pts[i + 1];
+      if (n) {
+        const mid = [(c[0] + n[0]) / 2, (c[1] + n[1]) / 2];
+        out.push({ altitude: elevAt(...mid), vertex: false, geometry: { type: 'Point', coordinates: mid } });
+      }
+    });
+    return out;
+  };
+  const t = await cdemProfile(m.paths[0], fake);
+  const r = computeVolumes(m, defaultInputs(), t);
+  const wp = r.paths[0][3];
+  assert.ok(Math.abs(wp.ground - elevAt(wp.lon, wp.lat)) < 0.5, `ground ${wp.ground} vs ${elevAt(wp.lon, wp.lat)}`);
+  assert.ok(Math.abs(wp.agl - (r.homeAmsl + wp.rel - wp.ground)) < 1e-6);
+});
+
+test('GeoTIFF DEM sampling (geographic, bilinear)', async () => {
+  const { writeArrayBuffer } = await import('geotiff');
+  const { openGeoTiffDem, demProfile } = await import('../src/lib/terrain.js');
+  const W = 200, H = 200, x0 = -76.06, y0 = 45.36, res = 0.0002;
+  const values = new Float32Array(W * H);
+  for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) values[r * W + c] = 100 + c * 0.5; // rises eastward
+  const buf = writeArrayBuffer(values, {
+    width: W, height: H, ModelPixelScale: [res, res, 0], ModelTiepoint: [0, 0, 0, x0, y0, 0],
+    GeographicTypeGeoKey: 4326, GTModelTypeGeoKey: 2, GTRasterTypeGeoKey: 1, SampleFormat: [3], BitsPerSample: [32],
+  });
+  const dem = await openGeoTiffDem(buf, 'test.tif');
+  const lon = x0 + 50.5 * res; // centre of column 50
+  const e = await dem.sample(lon, 45.35);
+  assert.ok(Math.abs(e - 125) < 0.01, `got ${e}`);
+  const m = await load('Carp-ON-inspection.waypoints');
+  const t = await demProfile(m.paths[0], dem);
+  assert.ok(t.samples.length > 20);
+  const r = computeVolumes(m, defaultInputs(), t);
+  assert.ok(r.paths[0].every((w) => Number.isFinite(w.ground)));
+});

@@ -3,7 +3,7 @@
 //   cross  – schematic cross-section perpendicular to the route (as in AC 903-001 Figure 2)
 
 import { cumulative } from '../lib/calc.js';
-import { FT, NM, fromSI, unitLabel, fmtNum } from '../lib/units.js';
+import { fromSI, toSI, unitLabel, fmtNum, chartDistUnit } from '../lib/units.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -25,10 +25,7 @@ function niceTicks(min, max, count = 6) {
   return out;
 }
 
-function distUnit(system, maxM) {
-  if (system === 'aviation') return maxM > 3 * NM ? { f: NM, u: 'NM', d: 1 } : { f: FT, u: 'ft', d: 0 };
-  return maxM > 3000 ? { f: 1000, u: 'km', d: 1 } : { f: 1, u: 'm', d: 0 };
-}
+const distUnit = (prefs, maxM) => chartDistUnit(prefs, maxM);
 
 /**
  * Render into `container`. `onHover(distanceAlongPath | null)` lets the map show the matching point.
@@ -262,7 +259,7 @@ export function renderProfile(container, result, { view = 'along', system = 'met
     const axis = el('g', { class: 'pf-axis' }, svg);
     const yTicksU = niceTicks(toH(y0), toH(y1), Math.max(3, Math.floor(ih / 40)));
     for (const tu of yTicksU) {
-      const y = sy(tu * (system === 'aviation' ? FT : 1));
+      const y = sy(toSI(tu, 'height', system));
       el('line', { x1: m.l, x2: m.l + iw, y1: y, y2: y }, grid);
       el('text', { x: m.l - 6, y: y + 4, 'text-anchor': 'end' }, axis).textContent = fmtNum(tu);
     }

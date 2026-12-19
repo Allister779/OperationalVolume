@@ -94,32 +94,46 @@ export function resolveHeights(mission, inputs, terrain = null) {
     });
   });
 
-  // Terrain correction (path 0 only – terrain is sampled along the primary path)
+  // Terrain correction (path 0 only – terrain is sampled along the primary path).
+  // ArduPilot relative altitudes are measured from the ground at home, so the takeoff ground
+  // elevation is taken from the same DEM (unless the operator entered one) to keep one datum.
   let terrainProfile = null;
+  let usedHome = homeAmsl;
   if (terrain && f.useTerrain && terrain.samples?.length && paths[0]?.length) {
-    const homeElev = Number.isFinite(homeAmsl) ? homeAmsl : terrain.samples[0].elev;
     const p = paths[0];
     const cum = cumulative(p);
+    const homeGround = Number.isFinite(f.takeoffElev) ? f.takeoffElev : interpTerrain(terrain.samples, 0);
+    usedHome = homeGround;
     terrainProfile = terrain.samples.map((s) => ({ ...s }));
+    let prevRel = 0;
     p.forEach((w, i) => {
       const ground = interpTerrain(terrain.samples, cum[i]);
       if (!Number.isFinite(ground)) return;
+      w.ground = ground;
       if (w.ref === 'agl') {
         w.agl = w.alt;
-        w.rel = ground + w.alt - homeElev;
+        w.rel = ground + w.alt - homeGround;
+      } else if (w.ref === 'amsl') {
+        w.rel = w.alt - homeGround;
+        w.agl = w.alt - ground;
       } else {
-        w.agl = homeElev + w.rel - ground;
+        if (w.ref === 'rtl') w.rel = Math.max(prevRel, f.rtlAlt);
+        w.agl = homeGround + w.rel - ground;
       }
+      w.amsl = homeGround + w.rel;
+      prevRel = w.rel;
     });
     // Lowest clearance along legs (between waypoints) – check all terrain samples
     terrainProfile.forEach((s) => {
       const rel = interpByDistance(p, cum, s.d, 'rel');
-      s.agl = homeElev + rel - s.elev;
+      s.agl = homeGround + rel - s.elev;
       s.rel = rel;
-      s.groundRel = s.elev - homeElev;
+      s.groundRel = s.elev - homeGround;
     });
+  } else if (Number.isFinite(homeAmsl)) {
+    for (const p of paths) for (const w of p) w.amsl = homeAmsl + w.rel;
   }
-  return { paths, warnings, homeAmsl, terrainProfile };
+  return { paths, warnings, homeAmsl: usedHome, terrainProfile, terrainSource: terrainProfile ? terrain.source || 'DEM' : null };
 }
 
 export function cumulative(path) {
@@ -452,6 +466,7 @@ export function computeVolumes(mission, inputs, terrain = null) {
   return {
     paths,
     terrainProfile: res.terrainProfile,
+    terrainSource: res.terrainSource,
     homeAmsl: res.homeAmsl,
     plannedMax,
     autoMax,

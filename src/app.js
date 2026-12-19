@@ -5,9 +5,11 @@ import * as turf from '@turf/turf';
 import { parseMissionFile } from './lib/parsers.js';
 import { computeVolumes, defaultInputs, cumulative, WEIGHT_CLASSES } from './lib/calc.js';
 import { toMissionPlannerFence, toQgcPlan, toKml, toKmz, toGeoJson, toFenceParams, simplifyForFence } from './lib/exporters.js';
-import { fmtDist, fmtHeight, fmtArea, fmtNum, fmtShort } from './lib/units.js';
+import { fmtDist, fmtHeight, fmtArea, fmtNum, fmtShort, asPrefs, defaultPrefs, UNITS, DISTANCE_UNITS, QUANTITY_LABELS, UNIT_PRESETS } from './lib/units.js';
 import { renderForm, applyPreset } from './ui/form.js';
 import { renderProfile, positionAt } from './ui/profile.js';
+import { cdemProfile, openGeoTiffDem, demProfile } from './lib/terrain.js';
+import { renderWaypointTable } from './ui/waypoints.js';
 import sampleCarp from '../samples/Carp-ON-inspection.waypoints';
 import sampleSask from '../samples/Saskatoon-SK-survey.plan';
 import sampleColdLake from '../samples/ColdLake-AB-pipeline.kml';
@@ -27,10 +29,12 @@ const state = {
   inputs: defaultInputs(),
   terrain: null,
   result: null,
-  units: 'metric',
+  units: defaultPrefs('metric'),
   theme: 'system',
   profileView: 'along',
   openSections: {},
+  autoTerrain: true,
+  dem: null,
 };
 
 // ------------------------------------------------------------------ persistence
@@ -38,16 +42,17 @@ const state = {
 function loadSettings() {
   try {
     const s = JSON.parse(localStorage.getItem(STORE) || '{}');
-    if (s.units) state.units = s.units;
+    if (s.units) state.units = asPrefs(s.units);
     if (s.theme) state.theme = s.theme;
     if (s.inputs) state.inputs = deepMerge(defaultInputs(), s.inputs);
     if (s.basemap) state.basemap = s.basemap;
+    if (typeof s.autoTerrain === 'boolean') state.autoTerrain = s.autoTerrain;
   } catch {
     /* ignore corrupt settings */
   }
 }
 function saveSettings() {
-  localStorage.setItem(STORE, JSON.stringify({ units: state.units, theme: state.theme, inputs: state.inputs, basemap: state.basemap }));
+  localStorage.setItem(STORE, JSON.stringify({ units: state.units, theme: state.theme, inputs: state.inputs, basemap: state.basemap, autoTerrain: state.autoTerrain }));
 }
 function deepMerge(base, over) {
   for (const [k, v] of Object.entries(over || {})) {
@@ -221,6 +226,11 @@ function drawRoute() {
   }
 }
 
+function showHoverAt(pos) {
+  if (!hoverMarker) hoverMarker = L.circleMarker(pos, { radius: 7, color: '#fff', weight: 2, fillColor: cssVar('--c-route'), fillOpacity: 1 }).addTo(map);
+  else hoverMarker.setLatLng(pos);
+}
+
 function showHover(d) {
   const r = state.result;
   if (d == null || !r) {
@@ -269,11 +279,22 @@ function renderSideView() {
     note.textContent = '';
     return;
   }
+  if (state.profileView === 'table') {
+    renderWaypointTable($('profile'), r, state.mission, state.units, {
+      onLoadTerrain: () => loadTerrainCdem(),
+      onOpenDem: loadTerrainFile,
+      onHover: (wp) => (wp ? showHoverAt([wp.lat, wp.lon]) : showHover(null)),
+    });
+    note.textContent = r.terrainProfile
+      ? `Each waypoint compared with the ground under it. Terrain: ${r.terrainSource}.`
+      : 'Load terrain to compare each waypoint with the ground under it.';
+    return;
+  }
   renderProfile($('profile'), r, { view: state.profileView, system: state.units, onHover: showHover });
   if (state.profileView === 'along') {
     note.textContent = r.terrainProfile
-      ? 'Heights above takeoff. Terrain from NRCan CDEM.'
-      : 'Heights above takeoff. Ground assumed level with the takeoff point; use Terrain to load NRCan elevations.';
+      ? `Heights above takeoff. Terrain: ${r.terrainSource}.`
+      : 'Heights above takeoff. Ground assumed level with the takeoff point; use Terrain to load elevations.';
   } else {
     note.textContent = 'Schematic section across the route at its highest planned point (AC 903-001 Figure 2).';
   }
@@ -441,6 +462,7 @@ async function importFile(name, data) {
     for (const b of ['btn-terrain', 'btn-export', 'btn-report']) $(b).disabled = false;
     compute(true);
     toast(`Imported ${mission.name}`);
+    autoTerrain();
   } catch (e) {
     console.error(e);
     toast(e.message || String(e), true);
@@ -463,56 +485,72 @@ async function pickMission() {
 
 // ------------------------------------------------------------------ terrain (NRCan CDEM)
 
-async function loadTerrain() {
-  const r = state.result;
-  if (!r || !api.terrainProfile) return;
-  const p = r.paths[0];
-  if (!p || p.length < 2) return toast('Terrain needs a route with at least two points.', true);
+async function withTerrainBusy(fn) {
   const btn = $('btn-terrain');
   btn.classList.add('busy');
   btn.disabled = true;
   try {
-    // Resample the path to at most ~120 vertices to keep the request small
-    const cum = cumulative(p);
-    const total = cum.at(-1);
-    const n = Math.min(120, Math.max(2, Math.ceil(total / 25)));
-    const pts = [];
-    for (let i = 0; i <= n; i++) pts.push(positionAt(p, cum, (total * i) / n));
-    const wkt = `LINESTRING(${pts.map(([lat, lon]) => `${lon.toFixed(6)} ${lat.toFixed(6)}`).join(', ')})`;
-    const steps = Math.min(400, Math.max(n * 2, 50));
-    const json = await api.terrainProfile(wkt, steps);
-    if (!Array.isArray(json) || !json.length) throw new Error('No elevation data returned.');
-    // Distances from consecutive returned points (they lie along the requested line, in order)
-    const samples = [];
-    let d = 0;
-    let prev = null;
-    for (const s of json) {
-      const c = s.geometry?.coordinates;
-      if (!c || s.altitude == null) {
-        if (c) prev = c;
-        continue;
-      }
-      if (prev) d += turf.distance(prev, c, { units: 'meters' });
-      prev = c;
-      samples.push({ d, elev: s.altitude });
-    }
-    if (samples.length < 2) throw new Error('The elevation service has no data for this area (CDEM covers Canada only).');
-    // Scale to the true path length (resampling shortens curved paths slightly)
-    const k = total / (samples.at(-1).d || total);
-    samples.forEach((s) => (s.d *= k));
-    state.terrain = { samples, source: 'NRCan CDEM' };
-    if (state.mission.home && state.mission.home.amsl == null && state.inputs.flight.takeoffElev == null) {
-      state.mission.home.amsl = samples[0].elev;
-    }
-    compute();
-    toast(`Terrain loaded: ${samples.length} elevation points from NRCan CDEM.`);
+    await fn();
   } catch (e) {
     console.error(e);
     toast(`Could not load terrain: ${e.message}`, true);
   } finally {
     btn.classList.remove('busy');
-    btn.disabled = false;
+    btn.disabled = !state.mission;
   }
+}
+
+function primaryPath() {
+  const p = state.mission?.paths?.[0];
+  if (!p || p.length < 2) throw new Error('Terrain needs a route with at least two points.');
+  return p;
+}
+
+/** Ground elevations along the route from the NRCan CDEM web service. */
+async function loadTerrainCdem({ quiet = false } = {}) {
+  if (!state.mission || !api.terrainProfile) return;
+  await withTerrainBusy(async () => {
+    const t = await cdemProfile(primaryPath(), api.terrainProfile, api.terrainPoint);
+    state.terrain = t;
+    state.terrainKind = 'cdem';
+    compute();
+    if (!quiet) toast(`Terrain loaded: ${t.samples.length} elevation points from NRCan CDEM.`);
+  });
+}
+
+/** Ground elevations from a DEM file the user picks (GeoTIFF). The DEM stays open for later missions. */
+async function loadTerrainFile() {
+  const f = api.openFile
+    ? await api.openFile({ filters: [{ name: 'DEM (GeoTIFF)', extensions: ['tif', 'tiff'] }, { name: 'All files', extensions: ['*'] }] })
+    : null;
+  if (!f) return;
+  await withTerrainBusy(async () => {
+    state.dem = await openGeoTiffDem(f.data, f.name);
+    if (state.mission) await applyDem();
+  });
+}
+
+async function applyDem() {
+  const t = await demProfile(primaryPath(), state.dem);
+  state.terrain = t;
+  state.terrainKind = 'file';
+  compute();
+  toast(`Terrain from ${state.dem.name}: ${t.samples.length} points${t.coverage < 0.98 ? ` (${Math.round(t.coverage * 100)}% of the route is inside the DEM)` : ''}.`, t.coverage < 0.98);
+}
+
+function clearTerrain() {
+  state.terrain = null;
+  state.dem = null;
+  state.terrainKind = null;
+  compute();
+  toast('Terrain cleared; ground is assumed level with the takeoff point.');
+}
+
+/** After a new mission is imported, fetch terrain the way the user prefers. */
+async function autoTerrain() {
+  if (!state.mission?.paths?.[0] || state.mission.paths[0].length < 2) return;
+  if (state.dem) return withTerrainBusy(applyDem);
+  if (state.autoTerrain) return loadTerrainCdem({ quiet: true });
 }
 
 // ------------------------------------------------------------------ export
@@ -655,7 +693,7 @@ async function exportReport() {
     .sub{color:#555;margin-bottom:10px} table{border-collapse:collapse;width:100%} td{padding:3px 6px;border-bottom:1px solid #eee;vertical-align:top}
     td:first-child{color:#444;width:45%} .grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
     img{width:100%;border:1px solid #ddd;border-radius:6px} .svg{border:1px solid #ddd;border-radius:6px;height:230px} .svg svg{width:100%;height:100%}
-    .note{color:#666;font-size:9pt;margin-top:14px} .big{font-weight:600}
+    .note{color:#666;font-size:9pt;margin-top:14px} table.wp td,table.wp th{text-align:right;font-size:9pt;padding:2px 6px;width:auto;color:#111} table.wp th{border-bottom:1px solid #ccc} table.wp td:nth-child(2),table.wp th:nth-child(2){text-align:left} .big{font-weight:600}
   </style></head><body>
   <h1>Operational Volume – ${esc(m.name)}</h1>
   <div class="sub">Prepared ${new Date().toLocaleString('en-CA')} · Method: Transport Canada AC 903-001 Issue 02, section 5.0</div>
@@ -685,11 +723,17 @@ async function exportReport() {
     ${row('Horizontal total system error', `${fmtShort(r.tse.h, 'length', u, 1)} (${i.fg.combine === 'rss' ? 'RSS' : 'linear sum'})`)}
     ${row('Vertical total system error', fmtShort(r.tse.v, 'height', u, 1))}
     ${row('Ground risk buffer ratio', `${r.grb.ratio}:1${i.grb.perSegment ? ', per segment' : ''}`)}
-    ${row('Terrain', r.terrainProfile ? 'NRCan CDEM along route' : 'Not used (level ground assumed)')}
+    ${row('Terrain', r.terrainProfile ? esc(r.terrainSource) : 'Not used (level ground assumed)')}
    </table>
    ${[...(m.warnings || []), ...r.warnings].length ? `<h2>Notes</h2><ul>${[...(m.warnings || []), ...r.warnings].map((w) => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}
    </div>
   </div>
+  <h2>Waypoints${r.terrainProfile ? ' compared with terrain' : ''}</h2>
+  <table class="wp"><tr><th>#</th><th>Command</th><th>Above takeoff</th><th>Ground elevation</th><th>Above ground</th><th>Altitude ASL</th></tr>
+  ${r.paths[0]
+    .map((w, n) => `<tr><td>${n}</td><td>${esc(w.label)}</td><td>${fmtShort(w.rel, 'height', u)}</td><td>${r.terrainProfile && Number.isFinite(w.ground) ? fmtShort(w.ground, 'height', u) : '–'}</td><td>${fmtShort(w.agl, 'height', u)}${r.terrainProfile ? '' : '*'}</td><td>${Number.isFinite(w.amsl) ? fmtShort(w.amsl, 'height', u) : '–'}</td></tr>`)
+    .join('')}
+  </table>${r.terrainProfile ? '' : '<p class="note">* level ground assumed (no terrain loaded)</p>'}
   <p class="note">This report supports the operator's RPAS Operational Risk Assessment. It does not replace the operator's own assessment or any Transport Canada authorization. Verify airspace with NAV CANADA, NOTAMs and the Canada Flight Supplement.</p>
   </body></html>`;
   try {
@@ -737,12 +781,59 @@ async function openProject() {
 // ------------------------------------------------------------------ units & theme
 
 function setUnits(u, recompute = true) {
-  state.units = u;
-  document.querySelectorAll('#seg-units button').forEach((b) => b.classList.toggle('on', b.dataset.units === u));
+  state.units = typeof u === 'string' ? defaultPrefs(u) : asPrefs(u);
+  state.units.fields ??= {};
   if (recompute) {
     renderInputs();
     compute();
   }
+}
+
+function unitsDialog() {
+  const dlg = $('dlg-units');
+  const body = $('units-body');
+  const draw = () => {
+    const p = state.units;
+    body.innerHTML =
+      `<div class="preset-row">${Object.entries(UNIT_PRESETS)
+        .map(([k, v]) => `<button type="button" class="btn" data-preset="${k}">${v.label}</button>`)
+        .join('')}</div>` +
+      Object.entries(QUANTITY_LABELS)
+        .map(([q, label]) => {
+          const opts = q === 'distance' ? Object.entries(DISTANCE_UNITS) : Object.keys(UNITS[q]).map((u) => [u, u]);
+          return `<label class="field"><span>${label}</span><select data-q="${q}">${opts
+            .map(([v, l]) => `<option value="${v}" ${p[q] === v ? 'selected' : ''}>${l}</option>`)
+            .join('')}</select></label>`;
+        })
+        .join('') +
+      `<p class="hint">You can also change the unit of any single input with the small unit menu beside it.${
+        Object.keys(p.fields || {}).length ? ` ${Object.keys(p.fields).length} input(s) currently use their own unit.` : ''
+      }</p>` +
+      (Object.keys(p.fields || {}).length ? '<button type="button" class="btn ghost" id="units-clear">Use these units for every input</button>' : '');
+    body.querySelectorAll('[data-preset]').forEach(
+      (b) =>
+        (b.onclick = () => {
+          setUnits(b.dataset.preset);
+          draw();
+        })
+    );
+    body.querySelectorAll('select[data-q]').forEach(
+      (sel) =>
+        (sel.onchange = () => {
+          state.units[sel.dataset.q] = sel.value;
+          setUnits(state.units);
+        })
+    );
+    const clr = body.querySelector('#units-clear');
+    if (clr)
+      clr.onclick = () => {
+        state.units.fields = {};
+        setUnits(state.units);
+        draw();
+      };
+  };
+  draw();
+  dlg.showModal();
 }
 
 async function setTheme(t) {
@@ -778,7 +869,7 @@ function wire() {
     if (f) loadProjectText(await f.text());
     e.target.value = '';
   };
-  $('btn-terrain').onclick = loadTerrain;
+
   $('btn-export').onclick = exportDialog;
   $('btn-report').onclick = exportReport;
 
@@ -792,7 +883,17 @@ function wire() {
   };
   toggleMenu('btn-samples', 'menu-samples');
   toggleMenu('btn-project', 'menu-project');
-  document.addEventListener('click', closeMenus);
+  toggleMenu('btn-terrain', 'menu-terrain');
+  $('btn-terrain-cdem').onclick = () => loadTerrainCdem();
+  $('btn-terrain-file').onclick = loadTerrainFile;
+  $('btn-terrain-clear').onclick = clearTerrain;
+  const autoChk = $('chk-auto-terrain');
+  autoChk.checked = state.autoTerrain;
+  $('lbl-auto-terrain').onclick = (e) => e.stopPropagation();
+  autoChk.onchange = () => {
+    state.autoTerrain = autoChk.checked;
+    saveSettings();
+  };  document.addEventListener('click', closeMenus);
   document.querySelectorAll('[data-sample]').forEach((b) => (b.onclick = () => importFile(b.dataset.sample, SAMPLES[b.dataset.sample])));
   $('btn-save-project').onclick = saveProject;
   $('btn-open-project').onclick = openProject;
@@ -803,7 +904,7 @@ function wire() {
     toast('Inputs reset to defaults');
   };
 
-  document.querySelectorAll('#seg-units button').forEach((b) => (b.onclick = () => setUnits(b.dataset.units)));
+  $('btn-units').onclick = unitsDialog;
   document.querySelectorAll('#seg-theme button').forEach((b) => (b.onclick = () => setTheme(b.dataset.theme)));
   document.querySelectorAll('#seg-profile button').forEach(
     (b) =>

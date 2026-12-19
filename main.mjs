@@ -115,9 +115,16 @@ ipcMain.handle('file:open', async (_e, { filters }) => {
   return { name: path.basename(p), data: new Uint8Array(data) };
 });
 
-// NRCan CDEM elevation profile (geogratis.gc.ca). Done here to avoid browser CORS limits.
+// NRCan CDEM elevation service (geogratis.gc.ca). Done here to avoid browser CORS limits.
 ipcMain.handle('terrain:profile', async (_e, { wkt, steps }) => {
-  const url = `https://geogratis.gc.ca/services/elevation/cdem/profile?path=${encodeURIComponent(wkt)}&steps=${steps}`;
+  const url = `https://geogratis.gc.ca/services/elevation/cdem/profile?path=${encodeURIComponent(wkt)}${steps > 0 ? `&steps=${steps}` : ''}`;
+  const r = await net.fetch(url, { headers: { Accept: 'application/json' } });
+  if (!r.ok) throw new Error(`Elevation service returned HTTP ${r.status}`);
+  return r.json();
+});
+
+ipcMain.handle('terrain:point', async (_e, { lat, lon }) => {
+  const url = `https://geogratis.gc.ca/services/elevation/cdem/altitude?lat=${lat.toFixed(6)}&lon=${lon.toFixed(6)}`;
   const r = await net.fetch(url, { headers: { Accept: 'application/json' } });
   if (!r.ok) throw new Error(`Elevation service returned HTTP ${r.status}`);
   return r.json();
@@ -172,13 +179,18 @@ async function runAutotest(w, outDir) {
       if (${fakeTerrain ? 'true' : 'false'}) {
         // synthetic rolling terrain for visual checks (the real data comes from NRCan CDEM)
         const L = window.__ovc.state.result.routeLength;
-        window.__ovc.state.terrain = { samples: Array.from({ length: 120 }, (_, i) => ({ d: (L * i) / 119, elev: 128 + 18 * Math.sin(i / 12) + 6 * Math.sin(i / 3.7) })) };
+        window.__ovc.state.terrain = { source: 'synthetic test terrain', samples: Array.from({ length: 120 }, (_, i) => ({ d: (L * i) / 119, elev: 128 + 18 * Math.sin(i / 12) + 6 * Math.sin(i / 3.7) })) };
         window.__ovc.compute();
       }
     })()`);
     await wait(1500);
     const img = await w.webContents.capturePage();
     await fs.writeFile(path.join(outDir, `${path.basename(sample)}-${theme}-${view}.png`), img.toPNG());
+  }
+  if (process.env.OVC_UNITS_SHOT) {
+    await w.webContents.executeJavaScript(`document.getElementById('btn-units').click()`);
+    await wait(500);
+    await fs.writeFile(path.join(outDir, 'units-dialog.png'), (await w.webContents.capturePage()).toPNG());
   }
   if (process.env.OVC_EXPORTS) {
     await w.webContents.executeJavaScript(`(async () => {

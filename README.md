@@ -15,7 +15,11 @@ You import a mission, enter the aircraft and flight details, and the app draws a
   - *Ground risk buffer*: at least 1:1 with height. It uses the AC 5.0(5)(b) rule, so the Flight Geography maximum height is used when the vertical error is more than 10 % of the planned height. You can choose to vary it with each segment's height, as AC 5.0(5)(a) allows.
   - *Adjacent area* (optional): the distance reachable in TERP (180 s by default, per AC 2.3(1)(q)) at maximum speed plus wind.
   - *Intrinsic GRC* from Table 1, using the operating weight and the population density you enter. It includes the VLOS −1 credit.
-- **Terrain**: pulls ground elevations along the route from the Natural Resources Canada **CDEM** elevation service. Heights above ground then follow the real terrain, and the app warns you about low clearance or heights above 400 ft AGL.
+- **Terrain (DEM)**: you can get ground elevations in two ways:
+  - Pull them from the Natural Resources Canada **CDEM** elevation service. This happens automatically on import, and you can turn that off.
+  - Open your own **GeoTIFF DEM**, for example CDEM or HRDEM tiles from open.canada.ca, or a provincial DEM. This works offline. Supported coordinate systems are WGS84/NAD83 geographic, Web Mercator, UTM (NAD83, NAD83(CSRS), WGS84), Canada Atlas Lambert and Alberta 10TM.
+  - The **Waypoints vs terrain** tab compares every waypoint with the ground under it: height in the file, height above takeoff, ground elevation, height above ground and altitude above sea level. It flags waypoints that are below ground, have less than 15 m clearance, or are above 400 ft AGL.
+  - The side view draws the terrain, and the app warns about low clearance anywhere along the route.
 - **Views**
   - A top-down view on the NRCan Canada Base Map, OpenStreetMap or satellite imagery.
   - A side view along the route, showing terrain, the Flight Geography band and the ceilings.
@@ -28,7 +32,7 @@ You import a mission, enter the aircraft and flight details, and the app draws a
   - Suggested fence parameters (`FENCE_TYPE`, `FENCE_ALT_MAX`, and so on).
   - A PDF report with the map, the side view, all inputs and how each value was worked out.
   - Fence polygons are cut down to ArduPilot's 70-vertex limit, then pushed outward so the fence never cuts inside the volume.
-- **Units**: metric (m, km/h) or aviation (ft, kt, ft/min, NM).
+- **Units**: choose the unit for each kind of value in the Units dialog: speeds (m/s, km/h, kt, mph), heights (m, ft), distances, rates (m/s, ft/min, ft/s), times and weight. You can also change the unit of any single input with the unit menu beside it. Presets: Metric (m, m/s; the default), Metric (km/h) and Aviation (ft, kt, NM).
 - **Theme**: follows the system light/dark setting, or you can choose light or dark.
 - **Projects**: save and reopen all inputs, the mission and the terrain as an `.ovproj` file.
 
@@ -36,9 +40,9 @@ You import a mission, enter the aircraft and flight details, and the app draws a
 
 | Platform | File | How |
 |---|---|---|
-| Windows 10/11 (x64) | `OperationalVolumeCalculator-1.0.0-win-x64.zip` | Unzip anywhere and run `Operational Volume Calculator.exe`. The build isn't code-signed, so Windows SmartScreen may ask you to confirm ("More info" › "Run anyway"). |
-| Linux (x64) | `OperationalVolumeCalculator-1.0.0-x86_64.AppImage` | `chmod +x` the file, then run it. |
-| Ubuntu / Debian | `operational-volume-calculator_1.0.0_amd64.deb` | `sudo apt install ./operational-volume-calculator_1.0.0_amd64.deb` |
+| Windows 10/11 (x64) | `OperationalVolumeCalculator-1.1.0-win-x64.zip` | Unzip anywhere and run `Operational Volume Calculator.exe`. The build isn't code-signed, so Windows SmartScreen may ask you to confirm ("More info" › "Run anyway"). |
+| Linux (x64) | `OperationalVolumeCalculator-1.1.0-x86_64.AppImage` | `chmod +x` the file, then run it. |
+| Ubuntu / Debian | `operational-volume-calculator_1.1.0_amd64.deb` | `sudo apt install ./operational-volume-calculator_1.1.0_amd64.deb` |
 
 The base maps and the NRCan terrain service need an internet connection. Everything else works offline.
 

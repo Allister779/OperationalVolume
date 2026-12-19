@@ -444,7 +444,7 @@ code {
 }
 .field {
   display: grid;
-  grid-template-columns: 1fr 118px;
+  grid-template-columns: 1fr 132px;
   align-items: center;
   gap: 8px;
 }
@@ -479,6 +479,22 @@ code {
   padding: 0 6px 0 8px;
   text-align: right;
   font-variant-numeric: tabular-nums;
+}
+.inp .unit-sel {
+  width: auto;
+  height: 28px;
+  border: 0;
+  border-left: 1px solid var(--border);
+  border-radius: 0;
+  background: var(--panel-2);
+  color: var(--muted);
+  font-size: 11.5px;
+  padding: 0 2px 0 6px;
+  cursor: pointer;
+}
+.inp .unit-sel:focus {
+  outline: none;
+  color: var(--accent);
 }
 .inp .unit {
   padding: 0 8px 0 2px;
@@ -789,4 +805,74 @@ details.more > summary {
   .brand-sub {
     display: none;
   }
+}
+
+.units-body {
+  display: grid;
+  gap: 8px;
+}
+.preset-row {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+
+.menu-check {
+  padding: 8px 10px;
+  border-top: 1px solid var(--border);
+  margin-top: 4px;
+}
+
+/* ------------------------------------------------------------------ waypoint table */
+.wp-table-wrap {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  padding: 0 12px 8px;
+}
+.wp-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+}
+.wp-table th {
+  position: sticky;
+  top: 0;
+  background: var(--panel);
+  text-align: right;
+  font-weight: 600;
+  color: var(--muted);
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border-strong);
+  white-space: nowrap;
+}
+.wp-table td {
+  text-align: right;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+.wp-table th:nth-child(-n + 2),
+.wp-table td:nth-child(-n + 2),
+.wp-table td:last-child,
+.wp-table th:last-child {
+  text-align: left;
+}
+.wp-table tr:hover td {
+  background: var(--panel-2);
+}
+.wp-table td.bad {
+  color: var(--danger);
+  font-weight: 600;
+}
+.wp-table td.warnc {
+  color: var(--warn-text);
+  font-weight: 600;
+}
+.wp-empty {
+  padding: 24px;
+  color: var(--muted);
+  text-align: center;
 }

@@ -1,6 +1,6 @@
 // Input form, generated from a schema so that unit conversion is handled in one place.
 
-import { toSI, fromSI, unitLabel, KT, KMH, FPM } from '../lib/units.js';
+import { toSI, fromSI, unitFor, UNITS, KT, KMH, FPM } from '../lib/units.js';
 
 export const AIRCRAFT_PRESETS = {
   'multirotor-small': {
@@ -48,10 +48,10 @@ export const SCHEMA = [
     { path: 'flight.wind', label: 'Worst-case wind', qty: 'speed', step: 1, min: 0, help: 'Use the forecast upper wind or the aircraft wind limit, whichever is higher.' },
     { path: 'flight.heightOverride', label: 'Planned max height AGL (blank = from mission)', qty: 'height', step: 1, min: 0, nullable: true },
     { path: 'flight.defaultHeight', label: 'Height for points without altitude', qty: 'height', step: 1, min: 0 },
-    { path: 'flight.takeoffElev', label: 'Takeoff elevation AMSL (blank = from mission/terrain)', qty: 'height', step: 1, nullable: true },
+    { path: 'flight.takeoffElev', label: 'Takeoff ground elevation ASL (blank = from terrain/mission)', qty: 'height', step: 1, nullable: true },
     { path: 'flight.rthMode', label: 'Return-to-home behaviour', type: 'select', options: [['direct', 'Climb, fly direct to home (RTL)'], ['route', 'Follow the route back (SmartRTL / route RTH)'], ['land', 'Land in place']] },
     { path: 'flight.rtlAlt', label: 'RTL altitude (RTL_ALT / RTL_ALTITUDE)', qty: 'height', step: 1, min: 0, show: (i) => i.flight.rthMode !== 'land' },
-    { path: 'flight.useTerrain', label: 'Use NRCan terrain when loaded', type: 'check' },
+    { path: 'flight.useTerrain', label: 'Use terrain (DEM) when loaded', type: 'check' },
   ]),
   S(
     'Flight Geography',
@@ -162,7 +162,8 @@ export function set(obj, path, val) {
 }
 
 function displayValue(v, step) {
-  const d = Math.abs(v) >= 100 ? 0 : Math.max(decimals(step), 1);
+  const a = Math.abs(v);
+  const d = a >= 100 ? 0 : a >= 1 ? Math.max(decimals(step), 1) : 3;
   return +v.toFixed(d);
 }
 
@@ -214,7 +215,7 @@ function renderField(f, inputs, system, onChange) {
     for (const sf of f.fields) box.appendChild(renderField(sf, inputs, system, onChange));
     return box;
   }
-  const wrap = document.createElement('label');
+  const wrap = document.createElement(f.type === 'check' || f.type === 'select' ? 'label' : 'div');
   if (f.show && !f.show(inputs)) {
     wrap.hidden = true;
   }
@@ -244,9 +245,14 @@ function renderField(f, inputs, system, onChange) {
     wrap.appendChild(sel);
   } else {
     wrap.className = 'field';
-    const unit = unitLabel(f.qty, system);
-    const shown = val == null ? '' : displayValue(fromSI(val, f.qty, system), f.step);
-    wrap.innerHTML = `<span>${f.label}</span><div class="inp"><input type="number" step="${f.step}" ${f.min != null ? `min="${fromSI(f.min, f.qty, system)}"` : ''} ${f.max != null ? `max="${f.max}"` : ''} value="${shown}"/><span class="unit">${unit}</span></div>`;
+    const unit = unitFor(f.qty, system, f.path);
+    const choices = Object.keys(UNITS[f.qty] || {});
+    const shown = val == null ? '' : displayValue(fromSI(val, f.qty, system, f.path), f.step);
+    const unitHtml =
+      choices.length > 1
+        ? `<select class="unit-sel" title="Unit for this value">${choices.map((u) => `<option ${u === unit ? 'selected' : ''}>${u}</option>`).join('')}</select>`
+        : `<span class="unit">${unit}</span>`;
+    wrap.innerHTML = `<span>${f.label}</span><div class="inp"><input type="number" step="any" ${f.max != null ? `max="${f.max}"` : ''} value="${shown}"/>${unitHtml}</div>`;
     if (f.help) wrap.title = f.help;
     const input = wrap.querySelector('input');
     input.addEventListener('input', () => {
@@ -257,11 +263,21 @@ function renderField(f, inputs, system, onChange) {
       }
       const v = parseFloat(input.value);
       if (!Number.isFinite(v)) return;
-      let si = toSI(v, f.qty, system);
+      let si = toSI(v, f.qty, system, f.path);
       if (f.min != null && si < f.min) si = f.min;
       set(inputs, f.path, si);
       onChange(f.path);
     });
+    const sel = wrap.querySelector('.unit-sel');
+    if (sel) {
+      sel.addEventListener('change', () => {
+        system.fields ??= {};
+        system.fields[f.path] = sel.value;
+        const cur = get(inputs, f.path);
+        if (cur != null) input.value = displayValue(fromSI(cur, f.qty, system, f.path), f.step);
+        onChange('units:' + f.path);
+      });
+    }
   }
   return wrap;
 }
