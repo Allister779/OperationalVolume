@@ -1,0 +1,34 @@
+# Builds the installers on GitHub's own Windows and Linux runners.
+# Push a tag like v1.0.1 (or run manually) and download the artifacts from the run.
+name: Build desktop apps
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - os: windows-latest
+            target: --win nsis zip -c.win.signAndEditExecutable=true
+          - os: ubuntu-latest
+            target: --linux AppImage deb
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: npx electron-builder ${{ matrix.target }} -p never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: operational-volume-calculator-${{ matrix.os }}
+          path: |
+            dist/*.exe
+            dist/*.zip
+            dist/*.AppImage
+            dist/*.deb

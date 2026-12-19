@@ -1,0 +1,47 @@
+appId: ca.operationalvolume.calculator
+productName: Operational Volume Calculator
+copyright: Operational Volume Calculator
+directories:
+  output: dist
+  buildResources: build
+files:
+  - main.mjs
+  - preload.cjs
+  - package.json
+  - src/index.html
+  - src/styles.css
+  - src/dist/app.js
+  - build/icon.png
+  - node_modules/leaflet/dist/leaflet.css
+  - node_modules/leaflet/dist/images/**
+  - "!node_modules/**/*.map"
+asar: true
+win:
+  icon: build/icon.ico
+  target:
+    - target: zip
+      arch: [x64]
+  artifactName: OperationalVolumeCalculator-${version}-win-x64.${ext}
+  signAndEditExecutable: false
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  artifactName: OperationalVolumeCalculator-Setup-${version}.${ext}
+portable:
+  artifactName: OperationalVolumeCalculator-Portable-${version}.${ext}
+linux:
+  icon: build/icon.png
+  category: Science
+  target:
+    - target: AppImage
+      arch: [x64]
+    - target: deb
+      arch: [x64]
+  maintainer: Operational Volume Calculator
+  synopsis: RPAS Operational Volume calculator (Transport Canada AC 903-001)
+appImage:
+  artifactName: OperationalVolumeCalculator-${version}-x86_64.${ext}
+deb:
+  artifactName: operational-volume-calculator_${version}_amd64.${ext}
+publish: []

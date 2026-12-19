@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>Cold Lake AB pipeline patrol</name>
+<Placemark><name>Takeoff</name><Point><coordinates>-110.2050,54.4150,0</coordinates></Point></Placemark>
+<Placemark><name>Pipeline patrol route</name><LineString><altitudeMode>relativeToGround</altitudeMode><coordinates>
+-110.205,54.415,91 -110.26,54.442,91 -110.34,54.451,91 -110.41,54.48,91 -110.47,54.495,91
+</coordinates></LineString></Placemark></Document></kml>

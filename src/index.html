@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en-CA">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' https:"
+    />
+    <title>Operational Volume Calculator</title>
+    <link rel="stylesheet" href="../node_modules/leaflet/dist/leaflet.css" />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <svg class="logo" viewBox="0 0 32 32" aria-hidden="true">
+          <rect x="2" y="2" width="28" height="28" rx="8" class="logo-ov" />
+          <rect x="7" y="7" width="18" height="18" rx="5" class="logo-cv" />
+          <rect x="11" y="11" width="10" height="10" rx="3" class="logo-fg" />
+        </svg>
+        <div>
+          <div class="brand-title">Operational Volume Calculator</div>
+          <div class="brand-sub">Transport Canada AC 903-001 · RPAS ORA</div>
+        </div>
+      </div>
+      <div class="toolbar">
+        <button id="btn-import" class="btn primary" title="Import a Mission Planner, QGroundControl, KML or KMZ file (Ctrl+O)">
+          <span class="ico">⤓</span> Import mission
+        </button>
+        <div class="menu-wrap">
+          <button id="btn-samples" class="btn" title="Load a Canadian example mission">Examples ▾</button>
+          <div class="menu" id="menu-samples" hidden>
+            <button data-sample="Carp-ON-inspection.waypoints">Carp, ON – multirotor inspection (Mission Planner)</button>
+            <button data-sample="Saskatoon-SK-survey.plan">Saskatoon, SK – quarter-section survey (QGroundControl)</button>
+            <button data-sample="ColdLake-AB-pipeline.kml">Cold Lake, AB – fixed-wing pipeline patrol (KML)</button>
+          </div>
+        </div>
+        <button id="btn-terrain" class="btn" disabled title="Get ground elevations along the route from the NRCan Canadian Digital Elevation Model">
+          <span class="ico">⛰</span> Terrain
+        </button>
+        <button id="btn-export" class="btn" disabled title="Export geofence, KML/KMZ, GeoJSON (Ctrl+E)"><span class="ico">⤒</span> Export</button>
+        <button id="btn-report" class="btn" disabled title="Export a PDF summary (Ctrl+P)">Report</button>
+        <div class="menu-wrap">
+          <button id="btn-project" class="btn ghost" title="Save or open the inputs as a project file">Project ▾</button>
+          <div class="menu right" id="menu-project" hidden>
+            <button id="btn-save-project">Save project…</button>
+            <button id="btn-open-project">Open project…</button>
+            <button id="btn-reset">Reset inputs to defaults</button>
+          </div>
+        </div>
+        <div class="seg" id="seg-units" title="Display units">
+          <button data-units="metric">Metric</button>
+          <button data-units="aviation">ft · kt</button>
+        </div>
+        <div class="seg" id="seg-theme" title="Colour theme">
+          <button data-theme="system" title="Follow the system light/dark setting">Auto</button>
+          <button data-theme="light" title="Light">Light</button>
+          <button data-theme="dark" title="Dark">Dark</button>
+        </div>
+      </div>
+    </header>
+
+    <main class="layout">
+      <aside class="sidebar" id="inputs"></aside>
+
+      <section class="center">
+        <div class="map-wrap">
+          <div id="map"></div>
+          <div class="dropzone" id="dropzone" hidden><div>Drop a .waypoints, .plan, .kml or .kmz file</div></div>
+          <div class="empty" id="empty">
+            <div class="empty-card">
+              <h2>Start with a mission</h2>
+              <p>Import an ArduPilot mission from Mission Planner (<code>.waypoints</code>) or QGroundControl (<code>.plan</code>), or a KML/KMZ route. You can also drop a file anywhere on the window.</p>
+              <div class="empty-actions">
+                <button class="btn primary" id="btn-import-2">Import mission</button>
+                <button class="btn" id="btn-example-2">Try the Carp, ON example</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="splitter" id="splitter" title="Drag to resize"></div>
+        <div class="profile-wrap" id="profile-wrap">
+          <div class="profile-head">
+            <div class="seg small" id="seg-profile">
+              <button data-view="along" class="on">Side view along route</button>
+              <button data-view="cross">Cross-section</button>
+            </div>
+            <div class="profile-note" id="profile-note"></div>
+          </div>
+          <div id="profile"></div>
+        </div>
+      </section>
+
+      <aside class="results" id="results"></aside>
+    </main>
+
+    <dialog id="dlg-export" class="dialog">
+      <form method="dialog">
+        <h3>Export</h3>
+        <label class="field">
+          <span>Format</span>
+          <select id="exp-format">
+            <option value="mp">ArduPilot geofence – Mission Planner (.waypoints)</option>
+            <option value="qgc">ArduPilot geofence – QGroundControl plan (.plan)</option>
+            <option value="kml">Google Earth KML (.kml)</option>
+            <option value="kmz">Google Earth KMZ (.kmz)</option>
+            <option value="geojson">GeoJSON (.geojson)</option>
+            <option value="param">ArduPilot fence parameters (.param)</option>
+          </select>
+        </label>
+        <div id="exp-fence-opts">
+          <label class="field">
+            <span>Fence boundary</span>
+            <select id="exp-layer">
+              <option value="cv">Contingency Volume (outer edge)</option>
+              <option value="fg">Flight Geography</option>
+              <option value="ov">Operational Volume (incl. ground risk buffer)</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Maximum vertices per polygon</span>
+            <input type="number" id="exp-maxv" min="8" max="200" step="1" value="70" />
+          </label>
+          <label class="check"><input type="checkbox" id="exp-return" checked /> Add fence return point at home</label>
+          <label class="check" id="exp-incl-wrap"><input type="checkbox" id="exp-incl" checked /> Include the mission in the .plan file</label>
+        </div>
+        <div id="exp-kml-opts" hidden>
+          <div class="field"><span>Layers</span></div>
+          <label class="check"><input type="checkbox" data-layer="route" checked /> Planned route</label>
+          <label class="check"><input type="checkbox" data-layer="fg" checked /> Flight Geography</label>
+          <label class="check"><input type="checkbox" data-layer="cv" checked /> Contingency Volume</label>
+          <label class="check"><input type="checkbox" data-layer="ov" checked /> Operational Volume (ground risk buffer)</label>
+          <label class="check"><input type="checkbox" data-layer="adj" /> Adjacent area</label>
+          <label class="check"><input type="checkbox" id="exp-3d" checked /> Extrude volumes to their ceilings (3D)</label>
+        </div>
+        <p class="hint" id="exp-hint"></p>
+        <div class="dialog-actions">
+          <button value="cancel" class="btn ghost">Cancel</button>
+          <button value="ok" class="btn primary" id="exp-go">Export…</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="dlg-about" class="dialog">
+      <form method="dialog">
+        <h3>Operational Volume Calculator</h3>
+        <p id="about-version"></p>
+        <p>
+          Calculates the Flight Geography, Contingency Volume and ground risk buffer that make up the Operational Volume described in
+          Transport Canada Advisory Circular AC 903-001 Issue 02, <em>Remotely Piloted Aircraft Systems Operational Risk Assessment</em>, section 5.0.
+        </p>
+        <p class="hint">
+          This tool supports planning. It does not replace the operator's own risk assessment or any Transport Canada approval. Check NAV CANADA
+          airspace, NOTAMs and the Canada Flight Supplement before flight.
+        </p>
+        <p class="hint">Base maps: © Natural Resources Canada, © OpenStreetMap contributors, Esri. Elevation: NRCan CDEM.</p>
+        <div class="dialog-actions"><button class="btn primary">Close</button></div>
+      </form>
+    </dialog>
+
+    <input type="file" id="file-input" accept=".waypoints,.txt,.mission,.plan,.kml,.kmz" hidden />
+    <input type="file" id="project-input" accept=".ovproj,.json" hidden />
+    <div class="toast" id="toast" hidden></div>
+    <script src="dist/app.js"></script>
+  </body>
+</html>
