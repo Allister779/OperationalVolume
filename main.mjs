@@ -170,9 +170,10 @@ async function runAutotest(w, outDir) {
   const shots = (process.env.OVC_SHOTS || 'Carp-ON-inspection.waypoints:light:along').split(',');
   for (const s of shots) {
     console.log('[autotest] shot', s);
-    const [sample, theme, view, units, fakeTerrain] = s.split(':');
+    const [sample, theme, view, units, fakeTerrain, preset] = s.split(':');
     await w.webContents.executeJavaScript(`(async () => {
       await window.__ovc.setTheme('${theme}');
+      if ('${preset || ''}') { const sel = document.querySelector('#inputs select'); sel.value = '${preset || ''}'; sel.dispatchEvent(new Event('change')); }
       window.__ovc.setUnits('${units || 'metric'}');
       await window.__ovc.importFile(${JSON.stringify(path.basename(sample))}, window.__ovc.SAMPLES[${JSON.stringify(sample)}] ?? ${JSON.stringify(sample.startsWith('/') ? await fs.readFile(sample, 'utf8') : '')});
       document.querySelector('#seg-profile [data-view="${view}"]').click();

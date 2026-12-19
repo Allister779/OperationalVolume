@@ -69,7 +69,7 @@ function itemsToPath(items, home, warnings) {
       // RTL: return to home; altitude is resolved later from the RTL altitude input
       if (home) {
         path.push({ lat: home.lat, lon: home.lon, alt: null, ref: 'rtl', cmd, label: 'RTL' });
-        path.push({ lat: home.lat, lon: home.lon, alt: 0, ref: 'rel', cmd: 21, label: 'RTL landing' });
+        path.push({ lat: home.lat, lon: home.lon, alt: 0, ref: 'rel', cmd: 21, label: 'RTL landing', rtlLand: true });
         last = { lat: home.lat, lon: home.lon };
       }
       continue;
@@ -83,7 +83,13 @@ function itemsToPath(items, home, warnings) {
       lon = last.lon;
     }
     if (cmd === 21 || cmd === 85) alt = 0; // land ends on the ground
-    path.push({ lat, lon, alt, ref, cmd, label: NAV_COMMANDS[cmd] });
+    const pt = { lat, lon, alt, ref, cmd, label: NAV_COMMANDS[cmd] };
+    // Loiter radius from the mission item (param3 for loiter unlim/turns/time, param2 for loiter-to-alt)
+    if ([17, 18, 19, 31].includes(cmd) && it.p) {
+      const r = Math.abs(Number(cmd === 31 ? it.p[1] : it.p[2]) || 0);
+      if (r > 0) pt.loiterRadius = r;
+    }
+    path.push(pt);
     last = { lat, lon };
   }
   return path;
@@ -143,7 +149,7 @@ export function parseWaypointsFile(text, name = 'Mission') {
 
 function qgcSimpleToItem(it) {
   const p = it.params || [];
-  return { seq: it.doJumpId, cmd: it.command, frame: it.frame, lat: Number(p[4]), lon: Number(p[5]), alt: Number(p[6]) };
+  return { seq: it.doJumpId, cmd: it.command, frame: it.frame, lat: Number(p[4]), lon: Number(p[5]), alt: Number(p[6]), p: [p[0], p[1], p[2], p[3]] };
 }
 
 export function parseQgcPlan(text, name = 'Mission') {

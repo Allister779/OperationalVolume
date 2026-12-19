@@ -18,13 +18,13 @@ export const AIRCRAFT_PRESETS = {
   'fixedwing-ac': {
     label: 'Fixed-wing 22 kg (AC 903-001 App. A example)',
     aircraft: { name: 'Fixed-wing (AC 903-001 App. A)', type: 'fixedwing', weight: 22, maxSpeed: 110 * KMH, climbRate: 1500 * FPM, descentRate: 500 * FPM, decel: 1, bankAngle: 30 },
-    flight: { rtlAlt: 91 },
+    flight: { rtlAlt: 91, loiterRadius: 150, rtlLoiterRadius: null },
     cv: { gnss: { holdTime: 120, descentRate: 500 * FPM, imuDrift: 2 * KT }, failure: { mode: 'descent', descentRate: 1000 * FPM, carry: 200 }, c2: { timeout: 10 } },
   },
   vtol: {
     label: 'VTOL fixed-wing ≤ 25 kg (generic)',
     aircraft: { name: 'VTOL fixed-wing', type: 'vtol', weight: 12, maxSpeed: 25, climbRate: 3, descentRate: 2, decel: 2, bankAngle: 30 },
-    flight: { rtlAlt: 60 },
+    flight: { rtlAlt: 60, loiterRadius: 80, rtlLoiterRadius: null },
     cv: { gnss: { holdTime: 10, descentRate: 1.5 }, failure: { mode: 'descent', descentRate: 5, carry: 30 }, c2: { timeout: 5 } },
   },
   custom: { label: 'Custom' },
@@ -43,6 +43,7 @@ export const SCHEMA = [
     { path: 'aircraft.descentRate', label: 'Normal descent rate', qty: 'rate', step: 0.1, min: 0.1 },
     { path: 'aircraft.decel', label: 'Braking deceleration', qty: 'accel', step: 0.1, min: 0.1, show: (i) => i.aircraft.type !== 'fixedwing' },
     { path: 'aircraft.bankAngle', label: 'Maximum bank angle', qty: 'angle', step: 1, min: 5, max: 75, show: (i) => i.aircraft.type !== 'multirotor' },
+    { path: 'aircraft.turnRadius', label: 'Turn radius (blank = from bank angle and airspeed)', qty: 'length', step: 1, min: 0, nullable: true, show: (i) => i.aircraft.type !== 'multirotor' },
   ]),
   S('Flight', 'flight', [
     { path: 'flight.wind', label: 'Worst-case wind', qty: 'speed', step: 1, min: 0, help: 'Use the forecast upper wind or the aircraft wind limit, whichever is higher.' },
@@ -51,6 +52,15 @@ export const SCHEMA = [
     { path: 'flight.takeoffElev', label: 'Takeoff ground elevation ASL (blank = from terrain/mission)', qty: 'height', step: 1, nullable: true },
     { path: 'flight.rthMode', label: 'Return-to-home behaviour', type: 'select', options: [['direct', 'Climb, fly direct to home (RTL)'], ['route', 'Follow the route back (SmartRTL / route RTH)'], ['land', 'Land in place']] },
     { path: 'flight.rtlAlt', label: 'RTL altitude (RTL_ALT / RTL_ALTITUDE)', qty: 'height', step: 1, min: 0, show: (i) => i.flight.rthMode !== 'land' },
+    { path: 'flight.loiterRadius', label: 'Loiter radius (WP_LOITER_RAD)', qty: 'length', step: 1, min: 0, show: (i) => i.aircraft.type !== 'multirotor', help: 'Used for loiter waypoints without their own radius. Never smaller than the turn radius.' },
+    { path: 'flight.rtlLoiterRadius', label: 'RTL loiter radius (RTL_RADIUS, blank = loiter radius)', qty: 'length', step: 1, min: 0, nullable: true, show: (i) => i.aircraft.type !== 'multirotor' && i.flight.rthMode !== 'land' },
+    {
+      path: 'flight.turnModel',
+      label: 'Turns at waypoints',
+      type: 'select',
+      options: [['overfly', 'Allow for turning after the waypoint (conservative)'], ['none', 'Ignore (aircraft turns inside the legs)']],
+      show: (i) => i.aircraft.type !== 'multirotor',
+    },
     { path: 'flight.useTerrain', label: 'Use terrain (DEM) when loaded', type: 'check' },
   ]),
   S(

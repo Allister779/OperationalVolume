@@ -12,6 +12,10 @@ You import a mission, enter the aircraft and flight details, and the app draws a
 - **Calculate**
   - *Flight Geography*: the route plus the total system error (path definition error, flight technical error, navigation accuracy, latency), added as a linear sum or root-sum-square.
   - *Contingency Volume*: the largest of the contingency procedures you enable (pilot manual takeover, loss of C2, loss of GNSS, power/IMU failure or flight termination, or a fixed operator buffer). It also covers the RTL path. A direct RTL adds the area between the route and home, and the RTL altitude raises the ceiling when it's higher.
+  - *Fixed-wing and VTOL turns*: the turn radius comes from the bank angle and airspeed, v² / (g·tan φ), or you can enter it yourself.
+    - Loiter waypoints add a circle using the mission's own radius or `WP_LOITER_RAD`, and never smaller than the turn radius.
+    - Waypoint turns add an allowance for the aircraft passing the waypoint before it turns: R·sin Δ up to 90°, or R·(1 − cos Δ) beyond 90°, plus wind drift.
+    - The RTL loiter circle over home (`RTL_RADIUS`) is added to the Contingency Volume.
   - *Ground risk buffer*: at least 1:1 with height. It uses the AC 5.0(5)(b) rule, so the Flight Geography maximum height is used when the vertical error is more than 10 % of the planned height. You can choose to vary it with each segment's height, as AC 5.0(5)(a) allows.
   - *Adjacent area* (optional): the distance reachable in TERP (180 s by default, per AC 2.3(1)(q)) at maximum speed plus wind.
   - *Intrinsic GRC* from Table 1, using the operating weight and the population density you enter. It includes the VLOS −1 credit.
@@ -40,8 +44,8 @@ You import a mission, enter the aircraft and flight details, and the app draws a
 
 | Platform | File | How |
 |---|---|---|
-| Windows 10/11 (x64) | `OperationalVolumeCalculator-1.1.0-win-x64.zip` | Unzip anywhere and run `Operational Volume Calculator.exe`. The build isn't code-signed, so Windows SmartScreen may ask you to confirm ("More info" › "Run anyway"). |
-| Ubuntu / Debian | `operational-volume-calculator_1.1.0_amd64.deb` | `sudo apt install ./operational-volume-calculator_1.1.0_amd64.deb` |
+| Windows 10/11 (x64) | `OperationalVolumeCalculator-1.2.0-win-x64.zip` | Unzip anywhere and run `Operational Volume Calculator.exe`. The build isn't code-signed, so Windows SmartScreen may ask you to confirm ("More info" › "Run anyway"). |
+| Ubuntu / Debian | `operational-volume-calculator_1.2.0_amd64.deb` | `sudo apt install ./operational-volume-calculator_1.2.0_amd64.deb` |
 
 The base maps and the NRCan terrain service need an internet connection. Everything else works offline.
 
@@ -60,7 +64,9 @@ All values are worked out in SI units. `v` is the maximum airspeed, `w` is the w
 | Failure, ballistic | √(2h/g) × vg (no drag, so conservative) | App. A(2)(b)(iii) |
 | Failure, parachute/spin | forward carry + (h / descent rate) × w | App. A(2)(b)(iii) |
 | Manoeuvre, multirotor | v² / 2a + w × v / a | |
-| Manoeuvre, fixed-wing | turn radius v² / (g tan φ) + wind drift during the half-turn | |
+| Manoeuvre, fixed-wing/VTOL | turn radius R = v² / (g tan φ) (or entered) + wind drift during the half-turn | |
+| Waypoint turn allowance | R·sin Δ (Δ ≤ 90°) or R·(1 − cos Δ) (Δ > 90°) + w·Δ·R / v, around the waypoint | |
+| Loiter / RTL loiter | circle of max(loiter radius, R) | |
 | Contingency buffer | largest enabled scenario | 2.3(1)(g) |
 | CV ceiling | max(FG ceiling + vertical buffer, RTL altitude + vertical TSE) | 5.0(4)(b) |
 | Ground risk buffer | ratio (≥ 1) × height (planned max AGL, or FG max if vertical TSE > 10 %) | 2.3(1)(o), 5.0(5) |

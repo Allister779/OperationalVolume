@@ -213,6 +213,12 @@ function drawRoute() {
       });
     });
   }
+  for (const c of r.turns?.discs || []) {
+    if (c.kind === 'turn') continue;
+    L.circle([c.lat, c.lon], { radius: c.r, color: col, weight: 1.5, dashArray: '5 5', fill: false })
+      .bindTooltip(`${c.label}: radius ${fmtShort(c.r, 'length', state.units)}`, { className: 'wp-label' })
+      .addTo(layers.route);
+  }
   for (const { ring } of m.areas) {
     L.polygon(ring.map(([lon, lat]) => [lat, lon]), { color: col, weight: 1.5, dashArray: '4 4', fill: false }).addTo(layers.route);
   }
@@ -356,7 +362,15 @@ function renderResults() {
         <span class="k">Ceiling (AGL)</span><span class="v">${fmtHeight(r.fg.ceiling, u)}</span>
         <span class="k">Vertical error</span><span class="v">± ${fmtShort(r.tse.v, 'height', u, 1)}</span>
         <span class="k">Area</span><span class="v">${fmtArea(r.fg.area)}</span>
+        ${r.turns.radius > 0 ? `<span class="k">Turn radius</span><span class="v">${fmtShort(r.turns.radius, 'length', u)}</span>` : ''}
       </div>
+      ${
+        r.turns.discs.length
+          ? `<details class="more"><summary>Turns and loiters (${r.turns.discs.length})</summary><div class="kv">${r.turns.discs
+              .map((c) => `<span class="k">${esc(c.label)}</span><span class="v">${c.kind === 'turn' ? '+' : 'r '}${fmtShort(c.r, 'length', u)}</span>`)
+              .join('')}</div><p class="small">Turn radius from ${esc(r.turns.source)}. Turns allow for the aircraft passing the waypoint before turning, plus wind drift. The RTL loiter is part of the Contingency Volume.</p></details>`
+          : ''
+      }
       <details class="more"><summary>Total system error breakdown</summary>
         <div class="kv">
           ${r.tse.hParts.map((p) => `<span class="k">${p.name}</span><span class="v">${fmtShort(p.value, 'length', u, 1)}</span>`).join('')}
@@ -719,6 +733,7 @@ async function exportReport() {
     ${row('Aircraft', `${esc(i.aircraft.name || i.aircraft.type)}, ${i.aircraft.weight} kg`)}
     ${row('Maximum airspeed', fmtShort(i.aircraft.maxSpeed, 'speed', u))}
     ${row('Worst-case wind', fmtShort(i.flight.wind, 'speed', u))}
+    ${r.turns.radius > 0 ? row('Turn radius', `${fmtShort(r.turns.radius, 'length', u)} (${esc(r.turns.source)}); loiter radius ${fmtShort(i.flight.loiterRadius, 'length', u)}`) : ''}
     ${row('Return-to-home', `${esc(i.flight.rthMode)}, RTL altitude ${fmtShort(i.flight.rtlAlt, 'height', u)}`)}
     ${row('Horizontal total system error', `${fmtShort(r.tse.h, 'length', u, 1)} (${i.fg.combine === 'rss' ? 'RSS' : 'linear sum'})`)}
     ${row('Vertical total system error', fmtShort(r.tse.v, 'height', u, 1))}

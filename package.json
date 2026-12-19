@@ -1,6 +1,6 @@
 {
   "name": "operational-volume-calculator",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Operational Volume calculator for RPAS operations in Canada (Transport Canada AC 903-001)",
   "main": "main.mjs",
   "scripts": {

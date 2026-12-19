@@ -199,3 +199,29 @@ test('GeoTIFF DEM sampling (geographic, bilinear)', async () => {
   const r = computeVolumes(m, defaultInputs(), t);
   assert.ok(r.paths[0].every((w) => Number.isFinite(w.ground)));
 });
+
+// ------------------------------------------------------------------ fixed-wing turns
+
+test('fixed-wing turn radius, waypoint turns and RTL loiter enlarge the volumes', async () => {
+  const { turnRadius, turnDiscs } = await import('../src/lib/calc.js');
+  const m = await parseMissionFile('t.waypoints', fs.readFileSync('test/fixtures/reversal.waypoints'), DOMParser);
+  const inp = defaultInputs();
+  const multi = computeVolumes(m, inp);
+  inp.aircraft.type = 'fixedwing';
+  inp.aircraft.maxSpeed = 25;
+  inp.aircraft.bankAngle = 30;
+  const R = turnRadius(inp).radius;
+  assert.ok(Math.abs(R - (25 * 25) / (9.80665 * Math.tan(Math.PI / 6))) < 0.01);
+  const { discs } = turnDiscs(m.paths.map((p) => p.map((w) => ({ ...w, agl: w.alt ?? 0 }))), inp);
+  // the 35 m hop between two parallel legs gives two ~90° turns, each needing at least R
+  const sharp = discs.filter((d) => d.kind === 'turn' && d.angle > 85);
+  assert.equal(sharp.length, 2, JSON.stringify(discs.map((d) => [d.kind, d.angle])));
+  for (const d of sharp) assert.ok(d.r >= R, `excursion ${d.r} vs R ${R}`);
+  const loiter = discs.find((d) => d.kind === 'loiter');
+  assert.equal(loiter.r, Math.max(200, R)); // mission radius 200 m
+  const fw = computeVolumes(m, inp);
+  assert.ok(fw.fg.area > multi.fg.area * 1.5, 'FG grows with turns and loiter');
+  assert.ok(fw.turns.discs.some((d) => d.kind === 'rtl-loiter'));
+  inp.aircraft.turnRadius = 300;
+  assert.equal(turnRadius(inp).radius, 300);
+});
